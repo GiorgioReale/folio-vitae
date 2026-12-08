@@ -25,9 +25,17 @@ RUN --mount=type=cache,id=cargo-registry,target=/usr/local/cargo/registry,sharin
 
 FROM alpine:3.24.4 AS runtime
 
-# Pin OpenSSL past 3.5.9-r0 (CVE-2026-107496/95691/95692 and related).
+# Pin Alpine packages past Trivy HIGH findings:
+# - OpenSSL 3.5.10-r0: CVE-2026-107494 / CVE-2026-124709 (and earlier 3.5.9-r0 set)
+# - busybox 1.37.0-r32: CVE-2026-140044 (busybox, busybox-binsh, ssl_client)
 RUN apk upgrade --no-cache \
-    && apk add --no-cache ca-certificates "libssl3>=3.5.9-r1" "libcrypto3>=3.5.9-r1" \
+    && apk add --no-cache \
+      ca-certificates \
+      "busybox>=1.37.0-r32" \
+      "busybox-binsh>=1.37.0-r32" \
+      "ssl_client>=1.37.0-r32" \
+      "libssl3>=3.5.10-r0" \
+      "libcrypto3>=3.5.10-r0" \
     && addgroup -S -g 10001 app \
     && adduser -S -u 10001 -G app -h /app -s /sbin/nologin app
 
