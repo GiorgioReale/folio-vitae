@@ -1,4 +1,5 @@
 #[cfg(feature = "smtp")]
+#[cfg_attr(not(feature = "serve"), allow(dead_code))]
 mod implementation {
     use std::env::{self, VarError};
 
@@ -171,13 +172,14 @@ mod implementation {
 }
 
 #[cfg(not(feature = "smtp"))]
-#[allow(dead_code)]
 mod implementation {
     use crate::{app::models::SiteData, error::AppResult};
 
     #[derive(Clone)]
     pub(crate) struct Mailer;
 
+    // Fields are read only by the real SMTP implementation.
+    #[allow(dead_code)]
     pub(crate) struct CvContactPayload<'a> {
         pub full_name: &'a str,
         pub company: &'a str,
@@ -200,4 +202,5 @@ mod implementation {
     }
 }
 
+#[cfg_attr(not(feature = "serve"), allow(unused_imports))]
 pub(crate) use implementation::*;

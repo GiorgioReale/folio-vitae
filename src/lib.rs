@@ -15,10 +15,7 @@
 //! 4. `prepare_application_state()`
 //!
 //! Without the `serve` feature the public surface is intentionally slim (`init` and
-//! shared helpers). Application modules remain in the crate for a single codebase,
-//! so unused items are expected in that configuration.
-
-#![cfg_attr(not(feature = "serve"), allow(dead_code, unused_imports))]
+//! shared helpers). Serve-only modules are gated with `cfg(feature = "serve")`.
 
 pub mod app;
 pub mod config;
@@ -28,8 +25,6 @@ pub mod http;
 pub mod logging;
 pub mod resources;
 
-#[cfg(all(test, not(feature = "serve")))]
-use std::time::SystemTime;
 use std::{env, io::ErrorKind};
 #[cfg(feature = "serve")]
 use std::{
@@ -39,12 +34,16 @@ use std::{
 };
 
 #[cfg(feature = "serve")]
-use app::{cache::latest_modification, compression, images, scripts, styles};
 use app::{
+    cache::latest_modification,
+    compression,
     environment::Environment,
+    images,
     localization::{detect_languages_with_last_change, load_language_names, load_localizations},
+    scripts,
     setup::{build_app_states, load_templates},
     state::AppState,
+    styles,
 };
 #[cfg(feature = "serve")]
 use config::data_dir;
@@ -54,10 +53,12 @@ use http::build_router;
 #[cfg(feature = "serve")]
 use tokio::sync::broadcast;
 use tracing::debug;
+#[cfg(feature = "serve")]
 use tracing::info;
 
 pub use error::{AppError, AppResult, ResultExt};
 
+#[cfg(feature = "serve")]
 pub struct PreparedApplication {
     pub main_state: AppState,
     pub cv_state: AppState,
@@ -86,24 +87,24 @@ pub fn load_env_file(path: &str) -> AppResult<()> {
     }
 }
 
+#[cfg(feature = "serve")]
 pub fn prepare_application_state(environment: Environment) -> AppResult<PreparedApplication> {
     prepare_application_state_with_ports(environment, crate::config::SitePorts::default())
 }
 
+#[cfg(feature = "serve")]
 pub fn prepare_application_state_with_ports(
     environment: Environment,
     ports: crate::config::SitePorts,
 ) -> AppResult<PreparedApplication> {
     let (available_languages, data_last_modified) = detect_languages_with_last_change()?;
 
-    #[cfg(feature = "serve")]
-    {
-        // Always rebuild generated outputs on every start/restart. Do not refresh them live.
-        images::generate_all_images().with_context(|| "generating images")?;
-        styles::compile_styles(environment).with_context(|| "compiling SCSS")?;
-        scripts::process_scripts(environment).with_context(|| "processing scripts")?;
-        compression::gzip_assets().with_context(|| "gzipping assets")?;
-    }
+    // Rebuild generated outputs on every start/restart. Image outputs with matching
+    // content-addressed cache keys are skipped. Do not refresh assets live.
+    images::generate_all_images().with_context(|| "generating images")?;
+    styles::compile_styles(environment).with_context(|| "compiling SCSS")?;
+    scripts::process_scripts(environment).with_context(|| "processing scripts")?;
+    compression::gzip_assets().with_context(|| "gzipping assets")?;
 
     let data = load_localizations(&available_languages)?;
     let language_names = load_language_names(&available_languages)?;
@@ -231,9 +232,10 @@ pub enum ServerLifecycle {
 struct WatchSnapshot {
     assets: Option<SystemTime>,
     config: Option<SystemTime>,
-    data: Option<SystemTime>,
+    /// Source images under the data dir. YAML/i18n edits use request-path refresh
+    /// instead of a full server restart.
+    data_images: Option<SystemTime>,
     env_file: Option<SystemTime>,
-    i18n: Option<SystemTime>,
     static_files: Option<SystemTime>,
     templates: Option<SystemTime>,
 }
@@ -287,9 +289,8 @@ fn read_watch_snapshot(env_file: &Path) -> AppResult<WatchSnapshot> {
     Ok(WatchSnapshot {
         assets: latest_modification(&[Path::new("assets")])?,
         config: latest_modification(&[Path::new("config.yml")])?,
-        data: latest_modification(&[data_dir()])?,
+        data_images: latest_modification(&[data_dir().join("images")])?,
         env_file: latest_modification(&[env_file])?,
-        i18n: latest_modification(&[Path::new("i18n")])?,
         static_files: latest_modification(&[Path::new("static")])?,
         templates: latest_modification(&[Path::new("templates")])?,
     })
