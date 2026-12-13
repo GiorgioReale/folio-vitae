@@ -9,12 +9,16 @@ use resvg::{
     tiny_skia::{Pixmap, Transform},
     usvg,
 };
+use sha2::{Digest, Sha256};
 
 use crate::{
     app::limits::{MAX_DECODED_PIXELS, MAX_IMAGE_FILE_BYTES, MAX_SVG_FILE_BYTES},
     config::data_dir,
     error::{AppError, AppResult, ResultExt},
 };
+
+/// Bump when resize/encode behaviour changes so on-disk outputs regenerate.
+const IMAGE_PIPELINE_VERSION: u32 = 1;
 
 const SUPPORTED_EXTENSIONS: &[&str] = &["avif", "webp", "png", "jpg", "jpeg", "svg"];
 
@@ -166,52 +170,93 @@ fn path_with_segments(base: &Path, segments: &[&str]) -> PathBuf {
 }
 
 fn copy_image(input: &Path, output: &Path) -> AppResult<()> {
-    if outputs_are_fresh(input, &[output]) {
+    let params = format!("copy:{}", output_extension(output));
+    if outputs_are_fresh(input, &[(output, params.as_str())])? {
         return Ok(());
     }
 
     let image = load_dynamic_image(input)?;
     ensure_parent_directory(output)?;
     image.save(output).with_context(|| format!("writing {output:?}"))?;
+    write_cache_key(input, output, &params)?;
     Ok(())
 }
 
 fn export_resized(input: &Path, outputs: &[(&Path, u32, u32)]) -> AppResult<()> {
-    let output_paths: Vec<&Path> = outputs.iter().map(|(path, _, _)| *path).collect();
-    if outputs_are_fresh(input, &output_paths) {
+    let keyed: Vec<(&Path, String)> = outputs
+        .iter()
+        .map(|(path, width, height)| {
+            (*path, format!("resize:{width}x{height}:{}", output_extension(path)))
+        })
+        .collect();
+    let keyed_refs: Vec<(&Path, &str)> =
+        keyed.iter().map(|(path, params)| (*path, params.as_str())).collect();
+    if outputs_are_fresh(input, &keyed_refs)? {
         return Ok(());
     }
 
     let image = load_rgba_image(input)?;
 
-    for &(output, width, height) in outputs {
+    for (&(output, width, height), (_, params)) in outputs.iter().zip(keyed.iter()) {
         let resized = resize_cover(&image, width, height);
         ensure_parent_directory(output)?;
         resized.save(output).with_context(|| format!("writing {output:?}"))?;
+        write_cache_key(input, output, params)?;
     }
 
     Ok(())
 }
 
-/// Skip regeneration when every output exists and is at least as new as `input`.
-fn outputs_are_fresh(input: &Path, outputs: &[&Path]) -> bool {
+fn output_extension(path: &Path) -> &str {
+    path.extension().and_then(|ext| ext.to_str()).unwrap_or("")
+}
+
+fn cache_key_path(output: &Path) -> PathBuf {
+    let mut file_name = output.file_name().unwrap_or_default().to_os_string();
+    file_name.push(".cachekey");
+    output.with_file_name(file_name)
+}
+
+fn compute_cache_key(input: &Path, params: &str) -> AppResult<[u8; 32]> {
+    let input_bytes =
+        fs::read(input).with_context(|| format!("reading {input:?} for cache key"))?;
+    let mut hasher = Sha256::new();
+    hasher.update(IMAGE_PIPELINE_VERSION.to_le_bytes());
+    hasher.update(params.as_bytes());
+    hasher.update((input_bytes.len() as u64).to_le_bytes());
+    hasher.update(&input_bytes);
+    Ok(hasher.finalize().into())
+}
+
+fn write_cache_key(input: &Path, output: &Path, params: &str) -> AppResult<()> {
+    let key = compute_cache_key(input, params)?;
+    let marker = cache_key_path(output);
+    fs::write(&marker, key).with_context(|| format!("writing cache key {marker:?}"))
+}
+
+/// Skip regeneration when every output exists and its sidecar key matches the
+/// source bytes, generation params, and pipeline version.
+fn outputs_are_fresh(input: &Path, outputs: &[(&Path, &str)]) -> AppResult<bool> {
     if outputs.is_empty() {
-        return false;
+        return Ok(false);
     }
 
-    let Ok(input_meta) = fs::metadata(input) else {
-        return false;
-    };
-    let Ok(input_modified) = input_meta.modified().or_else(|_| input_meta.created()) else {
-        return false;
-    };
+    for &(output, params) in outputs {
+        if !output.is_file() {
+            return Ok(false);
+        }
+        let expected = compute_cache_key(input, params)?;
+        let marker = cache_key_path(output);
+        let actual = match fs::read(&marker) {
+            Ok(bytes) => bytes,
+            Err(_) => return Ok(false),
+        };
+        if actual.as_slice() != expected.as_slice() {
+            return Ok(false);
+        }
+    }
 
-    outputs.iter().all(|output| {
-        fs::metadata(output)
-            .ok()
-            .and_then(|meta| meta.modified().or_else(|_| meta.created()).ok())
-            .is_some_and(|modified| modified >= input_modified)
-    })
+    Ok(true)
 }
 
 fn load_dynamic_image(input: &Path) -> AppResult<DynamicImage> {
@@ -295,28 +340,42 @@ fn generate_favicon_set(source: &Path, output_dir: &Path) -> AppResult<()> {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"));
     let svg_output = output_dir.join("favicon.svg");
 
-    let mut freshness_outputs: Vec<&Path> = vec![&favicon_16, &favicon_32, &ico_output];
+    let favicon_16_params = "favicon:16x16:png";
+    let favicon_32_params = "favicon:32x32:png";
+    let ico_params = "favicon:ico";
+    let svg_params = "favicon:svg-copy";
+
+    let mut freshness: Vec<(&Path, &str)> = vec![
+        (&favicon_16, favicon_16_params),
+        (&favicon_32, favicon_32_params),
+        (&ico_output, ico_params),
+    ];
     if is_svg {
-        freshness_outputs.push(&svg_output);
+        freshness.push((&svg_output, svg_params));
     }
 
-    if outputs_are_fresh(source, &freshness_outputs) {
+    if outputs_are_fresh(source, &freshness)? {
         return Ok(());
     }
 
     if is_svg {
         copy_svg(source, &svg_output)?;
+        write_cache_key(source, &svg_output, svg_params)?;
     }
 
     let source_image = load_rgba_image(source)?;
 
-    for (output, width, height) in [(&favicon_16, 16, 16), (&favicon_32, 32, 32)] {
+    for (output, width, height, params) in
+        [(&favicon_16, 16, 16, favicon_16_params), (&favicon_32, 32, 32, favicon_32_params)]
+    {
         let resized = resize_cover(&source_image, width, height);
         ensure_parent_directory(output)?;
         resized.save(output).with_context(|| format!("writing {output:?}"))?;
+        write_cache_key(source, output, params)?;
     }
 
     save_ico(&[(&favicon_16, 16, 16), (&favicon_32, 32, 32)], &ico_output)?;
+    write_cache_key(source, &ico_output, ico_params)?;
 
     Ok(())
 }
@@ -503,41 +562,82 @@ fn project_root() -> AppResult<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::{outputs_are_fresh, strip_css_at_media_rules};
-    use std::{
-        fs,
-        time::{Duration, SystemTime},
+    use super::{
+        cache_key_path, compute_cache_key, outputs_are_fresh, strip_css_at_media_rules,
+        write_cache_key,
     };
+    use std::{fs, time::SystemTime};
 
-    #[test]
-    fn outputs_are_fresh_when_all_outputs_are_newer_than_input() {
+    fn temp_dir(label: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!(
-            "folio-vitae-image-fresh-{}",
+            "folio-vitae-image-{label}-{}",
             SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos())
         ));
         fs::create_dir_all(&dir).expect("temp dir");
+        dir
+    }
+
+    #[test]
+    fn outputs_are_fresh_when_cache_keys_match() {
+        let dir = temp_dir("fresh");
         let input = dir.join("input.png");
         let output = dir.join("output.png");
-        fs::write(&input, b"in").expect("write input");
-        std::thread::sleep(Duration::from_millis(5));
-        fs::write(&output, b"out").expect("write output");
+        fs::write(&input, b"source-bytes").expect("write input");
+        fs::write(&output, b"generated").expect("write output");
+        write_cache_key(&input, &output, "resize:64x64:png").expect("cache key");
 
-        assert!(outputs_are_fresh(&input, &[&output]));
+        assert!(outputs_are_fresh(&input, &[(&output, "resize:64x64:png")]).expect("fresh check"));
         fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn outputs_are_stale_when_an_output_is_missing() {
-        let dir = std::env::temp_dir().join(format!(
-            "folio-vitae-image-stale-{}",
-            SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos())
-        ));
-        fs::create_dir_all(&dir).expect("temp dir");
+        let dir = temp_dir("missing");
         let input = dir.join("input.png");
         let missing = dir.join("missing.png");
         fs::write(&input, b"in").expect("write input");
 
-        assert!(!outputs_are_fresh(&input, &[&missing]));
+        assert!(!outputs_are_fresh(&input, &[(&missing, "copy:png")]).expect("fresh check"));
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn outputs_are_stale_when_source_bytes_change() {
+        let dir = temp_dir("source-change");
+        let input = dir.join("input.png");
+        let output = dir.join("output.png");
+        fs::write(&input, b"v1").expect("write input");
+        fs::write(&output, b"generated").expect("write output");
+        write_cache_key(&input, &output, "copy:png").expect("cache key");
+        fs::write(&input, b"v2").expect("rewrite input");
+
+        assert!(!outputs_are_fresh(&input, &[(&output, "copy:png")]).expect("fresh check"));
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn outputs_are_stale_when_generation_params_change() {
+        let dir = temp_dir("params-change");
+        let input = dir.join("input.png");
+        let output = dir.join("output.png");
+        fs::write(&input, b"source").expect("write input");
+        fs::write(&output, b"generated").expect("write output");
+        write_cache_key(&input, &output, "resize:64x64:png").expect("cache key");
+
+        assert!(
+            !outputs_are_fresh(&input, &[(&output, "resize:128x128:png")]).expect("fresh check")
+        );
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn cache_key_changes_with_pipeline_version_component() {
+        let dir = temp_dir("pipeline");
+        let input = dir.join("input.png");
+        fs::write(&input, b"source").expect("write input");
+        let key = compute_cache_key(&input, "resize:1x1:png").expect("key");
+        assert_eq!(key.len(), 32);
+        assert_ne!(cache_key_path(&input).extension().and_then(|e| e.to_str()), Some("png"));
         fs::remove_dir_all(&dir).ok();
     }
 
