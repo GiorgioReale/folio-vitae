@@ -4,8 +4,8 @@ publish_timeout = "10m"
 publish = false
 # Only tag/publish when the release-plz PR is merged (branch prefix release-plz-)
 release_always = false
-# Conventional commits, or sentence-case titles (excludes chore/ci/deps noise)
-release_commits = "^(feat|fix|perf|docs|refactor)(\\(.+\\))?!?:|^[A-Z].+"
+# Conventional commits (incl. Dependabot deps/Docker base bumps), or sentence-case titles
+release_commits = "^(feat|fix|perf|docs|refactor|chore\\(deps\\))(\\(.+\\))?!?:|^[A-Z].+"
 pr_name = "chore: release v{{ version }}"
 pr_labels = ["release"]
 git_release_body = """
