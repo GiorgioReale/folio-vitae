@@ -23,7 +23,7 @@ RUN --mount=type=cache,id=cargo-registry,target=/usr/local/cargo/registry,sharin
     cargo build --release --locked --all-features \
     && cp /src/target/release/folio-vitae /folio-vitae
 
-FROM alpine:3.24.4 AS runtime
+FROM alpine:3.25.0 AS runtime
 
 # Pin Alpine packages past Trivy HIGH findings:
 # - OpenSSL 3.5.10-r0: CVE-2026-107494 / CVE-2026-124709 (and earlier 3.5.9-r0 set)
