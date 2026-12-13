@@ -166,6 +166,10 @@ fn path_with_segments(base: &Path, segments: &[&str]) -> PathBuf {
 }
 
 fn copy_image(input: &Path, output: &Path) -> AppResult<()> {
+    if outputs_are_fresh(input, &[output]) {
+        return Ok(());
+    }
+
     let image = load_dynamic_image(input)?;
     ensure_parent_directory(output)?;
     image.save(output).with_context(|| format!("writing {output:?}"))?;
@@ -173,6 +177,11 @@ fn copy_image(input: &Path, output: &Path) -> AppResult<()> {
 }
 
 fn export_resized(input: &Path, outputs: &[(&Path, u32, u32)]) -> AppResult<()> {
+    let output_paths: Vec<&Path> = outputs.iter().map(|(path, _, _)| *path).collect();
+    if outputs_are_fresh(input, &output_paths) {
+        return Ok(());
+    }
+
     let image = load_rgba_image(input)?;
 
     for &(output, width, height) in outputs {
@@ -182,6 +191,27 @@ fn export_resized(input: &Path, outputs: &[(&Path, u32, u32)]) -> AppResult<()> 
     }
 
     Ok(())
+}
+
+/// Skip regeneration when every output exists and is at least as new as `input`.
+fn outputs_are_fresh(input: &Path, outputs: &[&Path]) -> bool {
+    if outputs.is_empty() {
+        return false;
+    }
+
+    let Ok(input_meta) = fs::metadata(input) else {
+        return false;
+    };
+    let Ok(input_modified) = input_meta.modified().or_else(|_| input_meta.created()) else {
+        return false;
+    };
+
+    outputs.iter().all(|output| {
+        fs::metadata(output)
+            .ok()
+            .and_then(|meta| meta.modified().or_else(|_| meta.created()).ok())
+            .is_some_and(|modified| modified >= input_modified)
+    })
 }
 
 fn load_dynamic_image(input: &Path) -> AppResult<DynamicImage> {
@@ -259,13 +289,22 @@ fn generate_favicon_set(source: &Path, output_dir: &Path) -> AppResult<()> {
     let favicon_16 = output_dir.join("favicon-16x16.png");
     let favicon_32 = output_dir.join("favicon-32x32.png");
     let ico_output = output_dir.join("favicon.ico");
-
-    if source
+    let is_svg = source
         .extension()
         .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"))
-    {
-        let svg_output = output_dir.join("favicon.svg");
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"));
+    let svg_output = output_dir.join("favicon.svg");
+
+    let mut freshness_outputs: Vec<&Path> = vec![&favicon_16, &favicon_32, &ico_output];
+    if is_svg {
+        freshness_outputs.push(&svg_output);
+    }
+
+    if outputs_are_fresh(source, &freshness_outputs) {
+        return Ok(());
+    }
+
+    if is_svg {
         copy_svg(source, &svg_output)?;
     }
 
@@ -464,7 +503,43 @@ fn project_root() -> AppResult<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::strip_css_at_media_rules;
+    use super::{outputs_are_fresh, strip_css_at_media_rules};
+    use std::{
+        fs,
+        time::{Duration, SystemTime},
+    };
+
+    #[test]
+    fn outputs_are_fresh_when_all_outputs_are_newer_than_input() {
+        let dir = std::env::temp_dir().join(format!(
+            "folio-vitae-image-fresh-{}",
+            SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos())
+        ));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let input = dir.join("input.png");
+        let output = dir.join("output.png");
+        fs::write(&input, b"in").expect("write input");
+        std::thread::sleep(Duration::from_millis(5));
+        fs::write(&output, b"out").expect("write output");
+
+        assert!(outputs_are_fresh(&input, &[&output]));
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn outputs_are_stale_when_an_output_is_missing() {
+        let dir = std::env::temp_dir().join(format!(
+            "folio-vitae-image-stale-{}",
+            SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos())
+        ));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let input = dir.join("input.png");
+        let missing = dir.join("missing.png");
+        fs::write(&input, b"in").expect("write input");
+
+        assert!(!outputs_are_fresh(&input, &[&missing]));
+        fs::remove_dir_all(&dir).ok();
+    }
 
     #[test]
     fn strip_css_at_media_rules_removes_prefers_color_scheme_blocks() {
