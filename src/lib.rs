@@ -13,6 +13,12 @@
 //! 2. `run_servers()`
 //! 3. `run_servers_with_watch()`
 //! 4. `prepare_application_state()`
+//!
+//! Without the `serve` feature the public surface is intentionally slim (`init` and
+//! shared helpers). Application modules remain in the crate for a single codebase,
+//! so unused items are expected in that configuration.
+
+#![cfg_attr(not(feature = "serve"), allow(dead_code, unused_imports))]
 
 pub mod app;
 pub mod config;

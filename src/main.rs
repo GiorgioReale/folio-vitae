@@ -1,7 +1,9 @@
 use clap::{Parser, Subcommand};
 #[cfg(feature = "serve")]
+use folio_vitae::ResultExt;
+#[cfg(feature = "serve")]
 use folio_vitae::logging::init_tracing_with_filter;
-use folio_vitae::{AppResult, ResultExt, initialize_project};
+use folio_vitae::{AppResult, initialize_project};
 #[cfg(feature = "serve")]
 use folio_vitae::{app::environment::Environment, load_env_file};
 #[cfg(feature = "serve")]

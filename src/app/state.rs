@@ -48,7 +48,7 @@ pub struct AppState {
     pub(crate) cv_pdf_locks: Arc<Mutex<HashMap<Language, Arc<tokio::sync::Mutex<()>>>>>,
     pub(crate) html_page_cache: Arc<RwLock<HashMap<HtmlCacheKey, Arc<str>>>>,
     pub(crate) contact_rate_limiter: Arc<ContactRateLimiter>,
-    /// Extra peer IPs allowed to set `X-Forwarded-Proto` (loopback is always trusted).
+    /// Extra peer IPs allowed to set forwarded client headers (loopback is always trusted).
     pub(crate) trusted_proxies: Arc<[IpAddr]>,
 }
 
@@ -194,13 +194,21 @@ impl AppState {
     }
 
     pub(crate) fn localization_snapshot(&self) -> Arc<LocalizationState> {
-        if self.should_refresh_localizations()
-            && let Err(error) = self.try_refresh_localizations()
-        {
-            error!(error = ?error, "failed to refresh localization data");
+        self.localization_state.read().unwrap_or_else(|error| error.into_inner()).clone()
+    }
+
+    /// Reload YAML/JSON content when running in development.
+    ///
+    /// Call only from blocking contexts (`spawn_blocking` / startup). Reading the
+    /// snapshot on the async request path must stay filesystem-free.
+    pub(crate) fn refresh_localizations_if_needed(&self) {
+        if !self.should_refresh_localizations() {
+            return;
         }
 
-        self.localization_state.read().unwrap_or_else(|error| error.into_inner()).clone()
+        if let Err(error) = self.try_refresh_localizations() {
+            error!(error = ?error, "failed to refresh localization data");
+        }
     }
 
     fn should_refresh_localizations(&self) -> bool {
@@ -266,7 +274,6 @@ impl AppState {
     }
 
     pub(crate) fn cached_cv_pdf(&self, language: &Language) -> Option<Arc<Vec<u8>>> {
-        let _ = self.localization_snapshot();
         self.cv_pdf_cache.read().unwrap_or_else(|error| error.into_inner()).get(language).cloned()
     }
 

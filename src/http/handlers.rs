@@ -1,4 +1,7 @@
-use std::{net::SocketAddr, sync::Arc};
+use std::{
+    net::{IpAddr, SocketAddr},
+    sync::Arc,
+};
 
 use axum::{
     Form,
@@ -47,9 +50,9 @@ pub(crate) async fn homepage(
     let site = resolved.site;
     let language = resolved.language.clone();
     let path = resolved.path.clone();
-    render_html_page(move || match site {
-        SiteKind::Main => render_main_homepage(&state, &language, &path),
-        SiteKind::Cv => render_cv_homepage(&state, &language, &path),
+    render_html_page_refreshing(state, StatusCode::OK, move |state| match site {
+        SiteKind::Main => render_main_homepage(state, &language, &path),
+        SiteKind::Cv => render_cv_homepage(state, &language, &path),
     })
     .await
 }
@@ -67,7 +70,10 @@ pub(crate) async fn curriculum(
 
     let language = resolved.language.clone();
     let path = resolved.path.clone();
-    render_html_page(move || render_cv_curriculum(&state, None, &language, &path)).await
+    render_html_page_refreshing(state, StatusCode::OK, move |state| {
+        render_cv_curriculum(state, None, &language, &path)
+    })
+    .await
 }
 
 pub(crate) async fn curriculum_pdf(
@@ -103,6 +109,7 @@ pub(crate) async fn curriculum_pdf(
     let render_language = resolved.language.clone();
     let bytes = match tokio::task::spawn_blocking(move || {
         let _guard = guard;
+        render_state.refresh_localizations_if_needed();
         let bytes = render_cv_pdf(&render_state, &render_language)?;
         let bytes = Arc::new(bytes);
         render_state.store_cv_pdf(render_language.clone(), Arc::clone(&bytes));
@@ -196,7 +203,8 @@ pub(crate) async fn contact_cv(
         return StatusCode::FORBIDDEN.into_response();
     }
 
-    if !state.contact_rate_limiter.check_and_record(addr.ip()) {
+    let client_ip = client_ip_for_rate_limit(&headers, addr.ip(), &state.trusted_proxies);
+    if !state.contact_rate_limiter.check_and_record(client_ip) {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     }
 
@@ -226,8 +234,8 @@ pub(crate) async fn contact_cv(
 
         let language = resolved.language.clone();
         let path = resolved.path.clone();
-        return contact_html_response(StatusCode::BAD_REQUEST, move || {
-            render_cv_curriculum(&state, Some(context), &language, &path)
+        return contact_html_response(state, StatusCode::BAD_REQUEST, move |state| {
+            render_cv_curriculum(state, Some(context), &language, &path)
         })
         .await;
     }
@@ -244,8 +252,8 @@ pub(crate) async fn contact_cv(
         None => {
             let language = resolved.language.clone();
             let path = resolved.path.clone();
-            return contact_html_response(StatusCode::NOT_FOUND, move || {
-                render_error(&state, SiteKind::Cv, StatusCode::NOT_FOUND, &path, &language)
+            return contact_html_response(state, StatusCode::NOT_FOUND, move |state| {
+                render_error(state, SiteKind::Cv, StatusCode::NOT_FOUND, &path, &language)
             })
             .await;
         },
@@ -296,17 +304,17 @@ pub(crate) async fn contact_cv(
 
     let language = resolved.language.clone();
     let path = resolved.path.clone();
-    contact_html_response(status, move || {
-        render_cv_curriculum(&state, Some(context), &language, &path)
+    contact_html_response(state, status, move |state| {
+        render_cv_curriculum(state, Some(context), &language, &path)
     })
     .await
 }
 
-async fn contact_html_response<F>(status: StatusCode, render: F) -> Response
+async fn contact_html_response<F>(state: AppState, status: StatusCode, render: F) -> Response
 where
-    F: FnOnce() -> Result<Arc<str>, StatusCode> + Send + 'static,
+    F: FnOnce(&AppState) -> Result<Arc<str>, StatusCode> + Send + 'static,
 {
-    let mut response = render_html_page_with_status(status, render).await;
+    let mut response = render_html_page_refreshing(state, status, render).await;
     response.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
     response
 }
@@ -639,6 +647,32 @@ fn domain_list_contains(domains: &[String], host: &str) -> bool {
     !host.is_empty() && domains.iter().any(|domain| domain.eq_ignore_ascii_case(host))
 }
 
+/// Resolve the client address used for contact-form rate limiting.
+///
+/// Only loopback and `TRUSTED_PROXIES` peers may supply `X-Forwarded-For`.
+/// When trusted, the left-most hop is treated as the original client (typical
+/// single reverse-proxy deployment). Untrusted peers always rate-limit on the
+/// TCP peer address so clients cannot spoof the limiter key.
+fn client_ip_for_rate_limit(
+    headers: &HeaderMap,
+    peer: IpAddr,
+    trusted_proxies: &[IpAddr],
+) -> IpAddr {
+    let peer_is_trusted = peer.is_loopback() || trusted_proxies.contains(&peer);
+    if !peer_is_trusted {
+        return peer;
+    }
+
+    headers
+        .get("x-forwarded-for")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(',').next())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(peer)
+}
+
 fn request_origin_is_allowed(headers: &HeaderMap, state: &AppState) -> bool {
     if let Some(sec_fetch_site) =
         headers.get("sec-fetch-site").and_then(|value| value.to_str().ok())
@@ -706,17 +740,18 @@ fn site_not_available(
     StatusCode::NOT_FOUND.into_response()
 }
 
-async fn render_html_page(
-    task: impl FnOnce() -> Result<Arc<str>, StatusCode> + Send + 'static,
-) -> Response {
-    render_html_page_with_status(StatusCode::OK, task).await
-}
-
-async fn render_html_page_with_status(
+/// Run HTML rendering on a blocking thread after a development localization refresh.
+async fn render_html_page_refreshing(
+    state: AppState,
     status: StatusCode,
-    task: impl FnOnce() -> Result<Arc<str>, StatusCode> + Send + 'static,
+    task: impl FnOnce(&AppState) -> Result<Arc<str>, StatusCode> + Send + 'static,
 ) -> Response {
-    match tokio::task::spawn_blocking(task).await {
+    match tokio::task::spawn_blocking(move || {
+        state.refresh_localizations_if_needed();
+        task(&state)
+    })
+    .await
+    {
         Ok(Ok(html)) => html_response(status, html),
         Ok(Err(render_status)) => render_status.into_response(),
         Err(error) => {
@@ -827,6 +862,46 @@ mod tests {
         let headers = headers_with("attacker.example", "https://attacker.example");
 
         assert!(!request_origin_is_allowed(&headers, &app_state()));
+    }
+
+    #[test]
+    fn rate_limit_uses_peer_ip_when_proxy_is_untrusted() {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-forwarded-for", "203.0.113.10".parse().unwrap());
+        let peer = IpAddr::from([198, 51, 100, 1]);
+
+        assert_eq!(client_ip_for_rate_limit(&headers, peer, &[]), peer);
+    }
+
+    #[test]
+    fn rate_limit_uses_forwarded_ip_from_loopback_proxy() {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-forwarded-for", "203.0.113.10, 10.0.0.5".parse().unwrap());
+        let peer = IpAddr::from([127, 0, 0, 1]);
+
+        assert_eq!(client_ip_for_rate_limit(&headers, peer, &[]), IpAddr::from([203, 0, 113, 10]));
+    }
+
+    #[test]
+    fn rate_limit_uses_forwarded_ip_from_configured_proxy() {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-forwarded-for", "203.0.113.44".parse().unwrap());
+        let peer = IpAddr::from([10, 0, 0, 5]);
+        let trusted = [IpAddr::from([10, 0, 0, 5])];
+
+        assert_eq!(
+            client_ip_for_rate_limit(&headers, peer, &trusted),
+            IpAddr::from([203, 0, 113, 44])
+        );
+    }
+
+    #[test]
+    fn rate_limit_falls_back_to_peer_when_forwarded_header_is_invalid() {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-forwarded-for", "not-an-ip".parse().unwrap());
+        let peer = IpAddr::from([127, 0, 0, 1]);
+
+        assert_eq!(client_ip_for_rate_limit(&headers, peer, &[]), peer);
     }
 
     fn empty_static_assets() -> StaticAssets {
