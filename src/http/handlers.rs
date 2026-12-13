@@ -879,10 +879,7 @@ mod tests {
         headers.insert("x-forwarded-for", "203.0.113.10, 10.0.0.5".parse().unwrap());
         let peer = IpAddr::from([127, 0, 0, 1]);
 
-        assert_eq!(
-            client_ip_for_rate_limit(&headers, peer, &[]),
-            IpAddr::from([203, 0, 113, 10])
-        );
+        assert_eq!(client_ip_for_rate_limit(&headers, peer, &[]), IpAddr::from([203, 0, 113, 10]));
     }
 
     #[test]

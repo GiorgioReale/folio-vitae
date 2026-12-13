@@ -45,10 +45,6 @@ pub enum AppError {
 
     #[cfg(feature = "serve")]
     #[error(transparent)]
-    Hyper(#[from] hyper::Error),
-
-    #[cfg(feature = "serve")]
-    #[error(transparent)]
     Svg(#[from] resvg::usvg::Error),
 
     #[cfg(feature = "serve")]
