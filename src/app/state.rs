@@ -938,6 +938,20 @@ mod tests {
     }
 
     #[test]
+    fn cv_pdf_cache_round_trips_until_cleared() {
+        let state = app_state_for_environment(Environment::Production);
+        let language = Language::new("en");
+        let bytes = Arc::new(vec![1_u8, 2, 3, 4]);
+
+        state.store_cv_pdf(language.clone(), Arc::clone(&bytes));
+        assert_eq!(state.cached_cv_pdf(&language).as_deref(), Some(&*bytes));
+
+        // Localization refresh clears this map when CV data changes.
+        state.cv_pdf_cache.write().unwrap_or_else(|error| error.into_inner()).clear();
+        assert!(state.cached_cv_pdf(&language).is_none());
+    }
+
+    #[test]
     fn unknown_single_segment_is_not_the_homepage() {
         let state = app_state_with_languages(&["it"]);
 

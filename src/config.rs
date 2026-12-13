@@ -15,6 +15,8 @@ pub const ENV_DATA_DIR: &str = "DATA_DIR";
 ///
 /// Trusted peers (loopback plus this list) may set `X-Forwarded-Proto` and
 /// `X-Forwarded-For` for HTTPS detection and contact-form rate limiting.
+/// Include every hop in a multi-proxy chain; client-spoofed leftmost
+/// `X-Forwarded-For` values are ignored by walking from the right.
 pub const ENV_TRUSTED_PROXIES: &str = "TRUSTED_PROXIES";
 
 /// Default port used when the main website port is not provided.
