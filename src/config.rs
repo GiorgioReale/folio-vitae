@@ -11,7 +11,10 @@ pub const ENV_CV_PORT: &str = "CV_PORT";
 /// Environment variable name for the project data directory.
 pub const ENV_DATA_DIR: &str = "DATA_DIR";
 
-/// Optional comma-separated proxy IPs trusted for `X-Forwarded-Proto`.
+/// Optional comma-separated proxy IPs trusted for forwarded client headers.
+///
+/// Trusted peers (loopback plus this list) may set `X-Forwarded-Proto` and
+/// `X-Forwarded-For` for HTTPS detection and contact-form rate limiting.
 pub const ENV_TRUSTED_PROXIES: &str = "TRUSTED_PROXIES";
 
 /// Default port used when the main website port is not provided.

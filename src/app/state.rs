@@ -48,7 +48,7 @@ pub struct AppState {
     pub(crate) cv_pdf_locks: Arc<Mutex<HashMap<Language, Arc<tokio::sync::Mutex<()>>>>>,
     pub(crate) html_page_cache: Arc<RwLock<HashMap<HtmlCacheKey, Arc<str>>>>,
     pub(crate) contact_rate_limiter: Arc<ContactRateLimiter>,
-    /// Extra peer IPs allowed to set `X-Forwarded-Proto` (loopback is always trusted).
+    /// Extra peer IPs allowed to set forwarded client headers (loopback is always trusted).
     pub(crate) trusted_proxies: Arc<[IpAddr]>,
 }
 
