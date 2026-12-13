@@ -1,7 +1,4 @@
-use std::{
-    net::{IpAddr, SocketAddr},
-    sync::Arc,
-};
+use std::{net::SocketAddr, sync::Arc};
 
 use axum::{
     Form,
@@ -92,7 +89,11 @@ pub(crate) async fn curriculum_pdf(
         ResolveOutcome::Respond(response) => return response,
     };
 
-    if let Some(bytes) = state.cached_cv_pdf(&resolved.language) {
+    // Production never hot-reloads YAML, so a cache hit is safe without refresh.
+    // Development must refresh before reading the cache or stale PDFs survive data edits.
+    if !matches!(state.environment, crate::app::environment::Environment::Development)
+        && let Some(bytes) = state.cached_cv_pdf(&resolved.language)
+    {
         return pdf_response(&state, &resolved.language, bytes);
     }
 
@@ -101,15 +102,14 @@ pub(crate) async fn curriculum_pdf(
     let render_lock = state.pdf_render_lock(&resolved.language);
     let guard = render_lock.lock_owned().await;
 
-    if let Some(bytes) = state.cached_cv_pdf(&resolved.language) {
-        return pdf_response(&state, &resolved.language, bytes);
-    }
-
     let render_state = state.clone();
     let render_language = resolved.language.clone();
     let bytes = match tokio::task::spawn_blocking(move || {
         let _guard = guard;
         render_state.refresh_localizations_if_needed();
+        if let Some(bytes) = render_state.cached_cv_pdf(&render_language) {
+            return Ok(bytes);
+        }
         let bytes = render_cv_pdf(&render_state, &render_language)?;
         let bytes = Arc::new(bytes);
         render_state.store_cv_pdf(render_language.clone(), Arc::clone(&bytes));
@@ -203,7 +203,12 @@ pub(crate) async fn contact_cv(
         return StatusCode::FORBIDDEN.into_response();
     }
 
-    let client_ip = client_ip_for_rate_limit(&headers, addr.ip(), &state.trusted_proxies);
+    let forwarded_for = headers.get("x-forwarded-for").and_then(|value| value.to_str().ok());
+    let client_ip = crate::http::proxy::client_ip_from_forwarded(
+        forwarded_for,
+        addr.ip(),
+        &state.trusted_proxies,
+    );
     if !state.contact_rate_limiter.check_and_record(client_ip) {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     }
@@ -647,32 +652,6 @@ fn domain_list_contains(domains: &[String], host: &str) -> bool {
     !host.is_empty() && domains.iter().any(|domain| domain.eq_ignore_ascii_case(host))
 }
 
-/// Resolve the client address used for contact-form rate limiting.
-///
-/// Only loopback and `TRUSTED_PROXIES` peers may supply `X-Forwarded-For`.
-/// When trusted, the left-most hop is treated as the original client (typical
-/// single reverse-proxy deployment). Untrusted peers always rate-limit on the
-/// TCP peer address so clients cannot spoof the limiter key.
-fn client_ip_for_rate_limit(
-    headers: &HeaderMap,
-    peer: IpAddr,
-    trusted_proxies: &[IpAddr],
-) -> IpAddr {
-    let peer_is_trusted = peer.is_loopback() || trusted_proxies.contains(&peer);
-    if !peer_is_trusted {
-        return peer;
-    }
-
-    headers
-        .get("x-forwarded-for")
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.split(',').next())
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .and_then(|value| value.parse().ok())
-        .unwrap_or(peer)
-}
-
 fn request_origin_is_allowed(headers: &HeaderMap, state: &AppState) -> bool {
     if let Some(sec_fetch_site) =
         headers.get("sec-fetch-site").and_then(|value| value.to_str().ok())
@@ -862,46 +841,6 @@ mod tests {
         let headers = headers_with("attacker.example", "https://attacker.example");
 
         assert!(!request_origin_is_allowed(&headers, &app_state()));
-    }
-
-    #[test]
-    fn rate_limit_uses_peer_ip_when_proxy_is_untrusted() {
-        let mut headers = HeaderMap::new();
-        headers.insert("x-forwarded-for", "203.0.113.10".parse().unwrap());
-        let peer = IpAddr::from([198, 51, 100, 1]);
-
-        assert_eq!(client_ip_for_rate_limit(&headers, peer, &[]), peer);
-    }
-
-    #[test]
-    fn rate_limit_uses_forwarded_ip_from_loopback_proxy() {
-        let mut headers = HeaderMap::new();
-        headers.insert("x-forwarded-for", "203.0.113.10, 10.0.0.5".parse().unwrap());
-        let peer = IpAddr::from([127, 0, 0, 1]);
-
-        assert_eq!(client_ip_for_rate_limit(&headers, peer, &[]), IpAddr::from([203, 0, 113, 10]));
-    }
-
-    #[test]
-    fn rate_limit_uses_forwarded_ip_from_configured_proxy() {
-        let mut headers = HeaderMap::new();
-        headers.insert("x-forwarded-for", "203.0.113.44".parse().unwrap());
-        let peer = IpAddr::from([10, 0, 0, 5]);
-        let trusted = [IpAddr::from([10, 0, 0, 5])];
-
-        assert_eq!(
-            client_ip_for_rate_limit(&headers, peer, &trusted),
-            IpAddr::from([203, 0, 113, 44])
-        );
-    }
-
-    #[test]
-    fn rate_limit_falls_back_to_peer_when_forwarded_header_is_invalid() {
-        let mut headers = HeaderMap::new();
-        headers.insert("x-forwarded-for", "not-an-ip".parse().unwrap());
-        let peer = IpAddr::from([127, 0, 0, 1]);
-
-        assert_eq!(client_ip_for_rate_limit(&headers, peer, &[]), peer);
     }
 
     fn empty_static_assets() -> StaticAssets {

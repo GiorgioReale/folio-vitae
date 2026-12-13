@@ -150,14 +150,13 @@ fn request_is_https_from_parts(
     }
 
     // Trust loopback by default (local reverse proxy). Optional TRUSTED_PROXIES for remote proxies.
-    let peer_is_trusted = peer.is_some_and(|ip| ip.is_loopback() || trusted_proxies.contains(&ip));
+    let peer_is_trusted =
+        peer.is_some_and(|ip| crate::http::proxy::peer_is_trusted(ip, trusted_proxies));
     if !peer_is_trusted {
         return false;
     }
 
-    forwarded_proto.is_some_and(|value| {
-        value.split(',').next().is_some_and(|part| part.trim().eq_ignore_ascii_case("https"))
-    })
+    crate::http::proxy::forwarded_proto_is_https(forwarded_proto)
 }
 
 async fn timeout_middleware(request: AxumRequest<Body>, next: Next) -> Response {
@@ -191,10 +190,17 @@ mod tests {
             Some("https"),
             &[]
         ));
-        assert!(request_is_https_from_parts(
+        // Rightmost hop wins: a spoofed leading `https` must not enable HSTS.
+        assert!(!request_is_https_from_parts(
             Some("http"),
             Some(IpAddr::V6(Ipv6Addr::LOCALHOST)),
             Some("https, http"),
+            &[]
+        ));
+        assert!(request_is_https_from_parts(
+            Some("http"),
+            Some(IpAddr::V6(Ipv6Addr::LOCALHOST)),
+            Some("http, https"),
             &[]
         ));
         assert!(!request_is_https_from_parts(

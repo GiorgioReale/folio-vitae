@@ -114,7 +114,6 @@ image = { version = "0.25", default-features = false, features = [
   "png",
   "webp",
   "avif",
-  "gif",
 ], optional = true }
 
 resvg = { version = "0.50", optional = true }

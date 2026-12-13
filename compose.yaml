@@ -13,6 +13,8 @@ services:
       - "127.0.0.1:36547:36547" # CV site
     # Immutable rootfs: the process cannot modify the image. Writable scratch is
     # provided via tmpfs so startup can materialize embedded assets under /app.
+    # Generated image/icon outputs use a named volume so content-addressed cache
+    # keys survive restarts without widening the writable surface.
     read_only: true
     tmpfs:
       - /tmp:size=64m,mode=1777
@@ -20,6 +22,8 @@ services:
     volumes:
       # Your YAML content and images (read-only is fine)
       - ./data:/app/data:ro
+      - folio-vitae-image-cache:/app/assets/images
+      - folio-vitae-icon-cache:/app/assets/icons
     env_file:
       - path: .env
         required: false
@@ -42,3 +46,7 @@ services:
       timeout: 5s
       retries: 3
       start_period: 20s
+
+volumes:
+  folio-vitae-image-cache:
+  folio-vitae-icon-cache:
