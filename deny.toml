@@ -6,6 +6,7 @@
 # Do not leave permanent ignores without a revisit date.
 ignore = [
     { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained (info advisory, no CVE). Direct dep for NaiveDate / Utc in models, render, state. Clear by migrating dates to jiff (or time). Revisit by 2027-03-01." },
+    { id = "RUSTSEC-2024-0436", reason = "paste is unmaintained (info advisory, no CVE). Transitive build dep via rav1e → ravif → image (AVIF export). No safe upgrade in-tree; clear if image/ravif drop paste or replace rav1e. Revisit by 2027-03-01." },
 ]
 unused-ignored-advisory = "deny"
 
