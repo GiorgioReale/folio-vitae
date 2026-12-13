@@ -50,9 +50,9 @@ pub(crate) async fn homepage(
     let site = resolved.site;
     let language = resolved.language.clone();
     let path = resolved.path.clone();
-    render_html_page(move || match site {
-        SiteKind::Main => render_main_homepage(&state, &language, &path),
-        SiteKind::Cv => render_cv_homepage(&state, &language, &path),
+    render_html_page_refreshing(state, StatusCode::OK, move |state| match site {
+        SiteKind::Main => render_main_homepage(state, &language, &path),
+        SiteKind::Cv => render_cv_homepage(state, &language, &path),
     })
     .await
 }
@@ -70,7 +70,10 @@ pub(crate) async fn curriculum(
 
     let language = resolved.language.clone();
     let path = resolved.path.clone();
-    render_html_page(move || render_cv_curriculum(&state, None, &language, &path)).await
+    render_html_page_refreshing(state, StatusCode::OK, move |state| {
+        render_cv_curriculum(state, None, &language, &path)
+    })
+    .await
 }
 
 pub(crate) async fn curriculum_pdf(
@@ -106,6 +109,7 @@ pub(crate) async fn curriculum_pdf(
     let render_language = resolved.language.clone();
     let bytes = match tokio::task::spawn_blocking(move || {
         let _guard = guard;
+        render_state.refresh_localizations_if_needed();
         let bytes = render_cv_pdf(&render_state, &render_language)?;
         let bytes = Arc::new(bytes);
         render_state.store_cv_pdf(render_language.clone(), Arc::clone(&bytes));
@@ -230,8 +234,8 @@ pub(crate) async fn contact_cv(
 
         let language = resolved.language.clone();
         let path = resolved.path.clone();
-        return contact_html_response(StatusCode::BAD_REQUEST, move || {
-            render_cv_curriculum(&state, Some(context), &language, &path)
+        return contact_html_response(state, StatusCode::BAD_REQUEST, move |state| {
+            render_cv_curriculum(state, Some(context), &language, &path)
         })
         .await;
     }
@@ -248,8 +252,8 @@ pub(crate) async fn contact_cv(
         None => {
             let language = resolved.language.clone();
             let path = resolved.path.clone();
-            return contact_html_response(StatusCode::NOT_FOUND, move || {
-                render_error(&state, SiteKind::Cv, StatusCode::NOT_FOUND, &path, &language)
+            return contact_html_response(state, StatusCode::NOT_FOUND, move |state| {
+                render_error(state, SiteKind::Cv, StatusCode::NOT_FOUND, &path, &language)
             })
             .await;
         },
@@ -300,17 +304,17 @@ pub(crate) async fn contact_cv(
 
     let language = resolved.language.clone();
     let path = resolved.path.clone();
-    contact_html_response(status, move || {
-        render_cv_curriculum(&state, Some(context), &language, &path)
+    contact_html_response(state, status, move |state| {
+        render_cv_curriculum(state, Some(context), &language, &path)
     })
     .await
 }
 
-async fn contact_html_response<F>(status: StatusCode, render: F) -> Response
+async fn contact_html_response<F>(state: AppState, status: StatusCode, render: F) -> Response
 where
-    F: FnOnce() -> Result<Arc<str>, StatusCode> + Send + 'static,
+    F: FnOnce(&AppState) -> Result<Arc<str>, StatusCode> + Send + 'static,
 {
-    let mut response = render_html_page_with_status(status, render).await;
+    let mut response = render_html_page_refreshing(state, status, render).await;
     response.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
     response
 }
@@ -736,17 +740,18 @@ fn site_not_available(
     StatusCode::NOT_FOUND.into_response()
 }
 
-async fn render_html_page(
-    task: impl FnOnce() -> Result<Arc<str>, StatusCode> + Send + 'static,
-) -> Response {
-    render_html_page_with_status(StatusCode::OK, task).await
-}
-
-async fn render_html_page_with_status(
+/// Run HTML rendering on a blocking thread after a development localization refresh.
+async fn render_html_page_refreshing(
+    state: AppState,
     status: StatusCode,
-    task: impl FnOnce() -> Result<Arc<str>, StatusCode> + Send + 'static,
+    task: impl FnOnce(&AppState) -> Result<Arc<str>, StatusCode> + Send + 'static,
 ) -> Response {
-    match tokio::task::spawn_blocking(task).await {
+    match tokio::task::spawn_blocking(move || {
+        state.refresh_localizations_if_needed();
+        task(&state)
+    })
+    .await
+    {
         Ok(Ok(html)) => html_response(status, html),
         Ok(Err(render_status)) => render_status.into_response(),
         Err(error) => {
