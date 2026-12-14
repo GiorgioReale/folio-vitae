@@ -5,6 +5,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+## [0.2.1](https://github.com/GiorgioReale/folio-vitae/compare/v0.2.0...v0.2.1) - 2026-12-14
+
+- docs: update project image in README.md ([#141](https://github.com/GiorgioReale/folio-vitae/pull/141)) by @GiorgioReale
 ## [0.2.0](https://github.com/GiorgioReale/folio-vitae/compare/v0.1.17...v0.2.0) - 2026-12-14
 
 - fix: harden caches, proxies, and feature gates after #134 ([#137](https://github.com/GiorgioReale/folio-vitae/pull/137)) by @GiorgioReale
