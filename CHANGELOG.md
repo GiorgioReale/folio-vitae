@@ -5,6 +5,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+## [0.2.0](https://github.com/GiorgioReale/folio-vitae/compare/v0.1.17...v0.2.0) - 2026-12-14
+
+- fix: harden caches, proxies, and feature gates after #134 ([#137](https://github.com/GiorgioReale/folio-vitae/pull/137)) by @GiorgioReale
+- chore(deps): bump the cargo-dependencies group across 1 directory with 6 updates ([#136](https://github.com/GiorgioReale/folio-vitae/pull/136)) by @dependabot[bot]
+- fix: harden feature matrix, rate limiting, and startup paths ([#134](https://github.com/GiorgioReale/folio-vitae/pull/134)) by @GiorgioReale
+- chore(deps): bump the cargo-dependencies group with 4 updates ([#129](https://github.com/GiorgioReale/folio-vitae/pull/129)) by @dependabot[bot]
+- chore(deps): bump the cargo-dependencies group with 4 updates ([#128](https://github.com/GiorgioReale/folio-vitae/pull/128)) by @dependabot[bot]
+- chore(deps): bump the cargo-dependencies group with 5 updates ([#126](https://github.com/GiorgioReale/folio-vitae/pull/126)) by @dependabot[bot]
 ## [0.1.17](https://github.com/GiorgioReale/folio-vitae/compare/v0.1.16...v0.1.17) - 2026-11-07
 
 - feat: enrich cross-document view transitions beyond fade ([#124](https://github.com/GiorgioReale/folio-vitae/pull/124)) by @GiorgioReale
