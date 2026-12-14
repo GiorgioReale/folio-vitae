@@ -1,5 +1,4 @@
-<img width="1920" height="540" alt="New Project" src="https://github.com/user-attachments/assets/971e110a-f8cc-4730-afe4-a6bd6136f36b" />
-
+<img width="1920" height="540" alt="folio-vitae" src="https://github.com/user-attachments/assets/ae337f6d-1027-4b22-ae20-6cc9e534a565" />
 
 # folio-vitae
 
