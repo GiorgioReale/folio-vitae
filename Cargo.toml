@@ -96,7 +96,7 @@ tower-http = { version = "0.7", optional = true, features = [
   "set-header",
 ] }
 
-walkdir = "2.5"
+walkdir = "3.1"
 dotenvy = "0.15"
 sha2 = "0.11"
 flate2 = "1.1"
@@ -116,7 +116,7 @@ image = { version = "0.25", default-features = false, features = [
   "avif",
 ], optional = true }
 
-resvg = { version = "0.50", optional = true }
+resvg = { version = "0.51", optional = true }
 ico = { version = "0.6", optional = true }
 
 printpdf = { version = "0.13", default-features = false, features = [
