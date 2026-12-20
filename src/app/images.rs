@@ -391,9 +391,9 @@ fn rasterize_svg(svg_source: &Path) -> AppResult<DynamicImage> {
     let svg_for_raster = strip_css_at_media_rules(&svg);
 
     let resources_dir = svg_source.parent().map(|parent| parent.to_path_buf());
-    let options = confined_svg_options(resources_dir);
+    let (options, resolvers) = confined_svg_parse(resources_dir);
 
-    let tree = usvg::Tree::from_data(svg_for_raster.as_bytes(), &options)
+    let tree = usvg::Tree::from_data(svg_for_raster.as_bytes(), &options, &resolvers)
         .with_context(|| format!("parsing {svg_source:?} as SVG"))?;
 
     let size = tree.size().to_int_size();
@@ -462,33 +462,36 @@ fn strip_css_at_media_rules(svg: &str) -> String {
     output
 }
 
-fn confined_svg_options(resources_dir: Option<PathBuf>) -> usvg::Options<'static> {
+fn confined_svg_parse(resources_dir: Option<PathBuf>) -> (usvg::Options, usvg::Resolvers<'static>) {
     let base_dir = resources_dir.clone();
-    let mut options = usvg::Options { resources_dir, ..usvg::Options::default() };
+    let options = usvg::Options { resources_dir, ..usvg::Options::default() };
+    let mut resolvers = usvg::Resolvers::default();
 
-    options.image_href_resolver = usvg::ImageHrefResolver {
+    resolvers.image_href = usvg::ImageHrefResolver {
         resolve_data: usvg::ImageHrefResolver::default_data_resolver(),
-        resolve_string: Box::new(move |href: &str, opts: &usvg::Options<'_>| {
-            if !is_confined_svg_href(href) {
-                return None;
-            }
+        resolve_string: Box::new(
+            move |href: &str, opts: &usvg::Options, resolvers: &usvg::Resolvers<'_>| {
+                if !is_confined_svg_href(href) {
+                    return None;
+                }
 
-            let path = opts.get_abs_path(Path::new(href));
-            if let Some(base) = base_dir.as_ref()
-                && !path_is_within_base(&path, base)
-            {
-                return None;
-            }
+                let path = opts.get_abs_path(Path::new(href));
+                if let Some(base) = base_dir.as_ref()
+                    && !path_is_within_base(&path, base)
+                {
+                    return None;
+                }
 
-            if fs::metadata(&path).ok().is_none_or(|meta| meta.len() > MAX_IMAGE_FILE_BYTES) {
-                return None;
-            }
+                if fs::metadata(&path).ok().is_none_or(|meta| meta.len() > MAX_IMAGE_FILE_BYTES) {
+                    return None;
+                }
 
-            usvg::ImageHrefResolver::default_string_resolver()(href, opts)
-        }),
+                usvg::ImageHrefResolver::default_string_resolver()(href, opts, resolvers)
+            },
+        ),
     };
 
-    options
+    (options, resolvers)
 }
 
 fn is_confined_svg_href(href: &str) -> bool {
