@@ -27,13 +27,13 @@ FROM alpine:3.25.0 AS runtime
 
 # Pin Alpine packages past Trivy HIGH findings:
 # - OpenSSL 3.5.10-r0: CVE-2026-107494 / CVE-2026-124709 (and earlier 3.5.9-r0 set)
-# - busybox 1.37.0-r32: CVE-2026-140044 (busybox, busybox-binsh, ssl_client)
+# - busybox 1.38.0-r12: CVE-2026-124747 (busybox, busybox-binsh, ssl_client)
 RUN apk upgrade --no-cache \
     && apk add --no-cache \
       ca-certificates \
-      "busybox>=1.37.0-r32" \
-      "busybox-binsh>=1.37.0-r32" \
-      "ssl_client>=1.37.0-r32" \
+      "busybox>=1.38.0-r12" \
+      "busybox-binsh>=1.38.0-r12" \
+      "ssl_client>=1.38.0-r12" \
       "libssl3>=3.5.10-r0" \
       "libcrypto3>=3.5.10-r0" \
     && addgroup -S -g 10001 app \
