@@ -696,7 +696,12 @@ fn rasterize_skill_icon(slug: &str) -> Option<Arc<Vec<u8>>> {
 fn rasterize_skill_icon_uncached(slug: &str) -> Option<Vec<u8>> {
     let icon = simpleicons_rs::slug(slug)?;
     let svg = icon.svg.replacen("<svg", "<svg fill=\"#444444\"", 1);
-    let tree = usvg::Tree::from_data(svg.as_bytes(), &usvg::Options::default()).ok()?;
+    let tree = usvg::Tree::from_data(
+        svg.as_bytes(),
+        &usvg::Options::default(),
+        &usvg::Resolvers::default(),
+    )
+    .ok()?;
     let source = tree.size().to_int_size();
     let source_side = source.width().max(source.height()).max(1);
     let scale = SKILL_ICON_PX as f32 / source_side as f32;

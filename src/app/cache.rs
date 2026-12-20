@@ -15,7 +15,11 @@ pub(crate) fn latest_modification<P: AsRef<Path>>(paths: &[P]) -> AppResult<Opti
         };
 
         if metadata.is_file() {
-            record_modified(&mut latest, path, &metadata)?;
+            record_modified(
+                &mut latest,
+                path,
+                metadata.modified().or_else(|_| metadata.created()),
+            )?;
             continue;
         }
 
@@ -31,7 +35,11 @@ pub(crate) fn latest_modification<P: AsRef<Path>>(paths: &[P]) -> AppResult<Opti
             let file_metadata = entry.metadata().map_err(|error| {
                 AppError::msg(format!("reading metadata for {}: {error}", entry.path().display()))
             })?;
-            record_modified(&mut latest, entry.path(), &file_metadata)?;
+            record_modified(
+                &mut latest,
+                entry.path(),
+                file_metadata.modified().or_else(|_| file_metadata.created()),
+            )?;
         }
     }
 
@@ -41,12 +49,9 @@ pub(crate) fn latest_modification<P: AsRef<Path>>(paths: &[P]) -> AppResult<Opti
 fn record_modified(
     latest: &mut Option<SystemTime>,
     path: &Path,
-    metadata: &fs::Metadata,
+    modified: std::io::Result<SystemTime>,
 ) -> AppResult<()> {
-    let modified = metadata
-        .modified()
-        .or_else(|_| metadata.created())
-        .with_context(|| format!("getting modification time for {path:?}"))?;
+    let modified = modified.with_context(|| format!("getting modification time for {path:?}"))?;
 
     *latest = match latest {
         Some(current) if *current > modified => Some(*current),
