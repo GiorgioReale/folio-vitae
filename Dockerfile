@@ -16,12 +16,18 @@ COPY data_example ./data_example
 COPY README.md LICENSE ./
 
 # Scope the cargo target cache per platform so amd64/arm64 builds do not clash.
+# PRs pass CARGO_PROFILE=ci (no LTO); publish keeps the default release profile.
 ARG TARGETPLATFORM
+ARG CARGO_PROFILE=release
 RUN --mount=type=cache,id=cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,id=cargo-git,target=/usr/local/cargo/git,sharing=locked \
     --mount=type=cache,id=cargo-target-${TARGETPLATFORM},target=/src/target,sharing=locked \
-    cargo build --release --locked --all-features \
-    && cp /src/target/release/folio-vitae /folio-vitae
+    case "${CARGO_PROFILE}" in \
+      release|ci) ;; \
+      *) echo "Unsupported CARGO_PROFILE: ${CARGO_PROFILE}"; exit 1 ;; \
+    esac \
+    && cargo build --profile "${CARGO_PROFILE}" --locked --all-features \
+    && cp "/src/target/${CARGO_PROFILE}/folio-vitae" /folio-vitae
 
 FROM alpine:3.25.1 AS runtime
 
