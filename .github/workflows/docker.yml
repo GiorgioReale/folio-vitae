@@ -94,9 +94,16 @@ jobs:
 
       - name: Set job flags
         id: flags
+        env:
+          HEAD_REF: ${{ github.head_ref }}
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            echo "docker=${{ steps.filter.outputs.docker }}" >> "$GITHUB_OUTPUT"
+            # release-plz only bumps Cargo.toml + CHANGELOG; Release rebuilds the image after merge.
+            if [[ "${HEAD_REF}" == release-plz-* ]]; then
+              echo "docker=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "docker=${{ steps.filter.outputs.docker }}" >> "$GITHUB_OUTPUT"
+            fi
           else
             # workflow_call / workflow_dispatch / schedule callers always build.
             echo "docker=true" >> "$GITHUB_OUTPUT"
@@ -181,6 +188,8 @@ jobs:
           # local image store across jobs.
           outputs: type=docker,dest=/tmp/folio-vitae-${{ env.PLATFORM_PAIR }}.tar
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            CARGO_PROFILE=ci
           cache-from: type=gha,scope=build-${{ env.PLATFORM_PAIR }}
           cache-to: type=gha,mode=max,scope=build-${{ env.PLATFORM_PAIR }}
 
