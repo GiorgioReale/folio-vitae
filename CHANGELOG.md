@@ -5,6 +5,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+## [0.2.3](https://github.com/GiorgioReale/folio-vitae/compare/v0.2.2...v0.2.3) - 2027-01-01
+
+- chore(deps): bump thiserror from 2.0.24 to 2.0.27 in the cargo-dependencies group ([#152](https://github.com/GiorgioReale/folio-vitae/pull/152)) by @dependabot[bot]
+- ci: align Cargo.toml requirements with Cargo.lock ([#150](https://github.com/GiorgioReale/folio-vitae/pull/150)) by @GiorgioReale
+- chore(deps): bump the cargo-dependencies group with 5 updates ([#148](https://github.com/GiorgioReale/folio-vitae/pull/148)) by @dependabot[bot]
+- ci: speed up pull request checks ([#147](https://github.com/GiorgioReale/folio-vitae/pull/147)) by @GiorgioReale
 ## [0.2.2](https://github.com/GiorgioReale/folio-vitae/compare/v0.2.1...v0.2.2) - 2026-12-24
 
 - chore(deps): bump the cargo-dependencies group with 4 updates ([#145](https://github.com/GiorgioReale/folio-vitae/pull/145)) by @dependabot[bot]
