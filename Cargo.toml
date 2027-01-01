@@ -62,25 +62,25 @@ serve = [
 smtp = ["dep:lettre"]
 
 [dependencies]
-axum = { version = "0.8", optional = true }
-chrono = { version = "0.4", features = ["clock"] }
-clap = { version = "4.6", features = ["derive"] }
-grass = { version = "0.13", optional = true }
-http = "1.5"
-include_dir = "0.7"
-minifier = { version = "0.5", default-features = false, features = ["html"], optional = true }
+axum = { version = "0.8.9", optional = true }
+chrono = { version = "0.4.46", features = ["clock"] }
+clap = { version = "4.6.10", features = ["derive"] }
+grass = { version = "0.13.4", optional = true }
+http = "1.6.0"
+include_dir = "0.7.4"
+minifier = { version = "0.5.0", default-features = false, features = ["html"], optional = true }
 
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
-serde_norway = "0.9"
-serde_ignored = "0.1"
-serde_path_to_error = "0.1"
-strsim = "0.11"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+serde_norway = "0.9.42"
+serde_ignored = "0.1.14"
+serde_path_to_error = "0.1.20"
+strsim = "0.11.1"
 
-simpleicons-rs = "16"
-tera = "2.4"
+simpleicons-rs = "16.42.0"
+tera = "2.4.0"
 
-tokio = { version = "1.54", features = [
+tokio = { version = "1.55.1", features = [
   "macros",
   "net",
   "rt-multi-thread",
@@ -89,19 +89,19 @@ tokio = { version = "1.54", features = [
   "time",
 ] }
 
-tower = { version = "0.5", optional = true }
-tower-http = { version = "0.7", optional = true, features = [
+tower = { version = "0.5.3", optional = true }
+tower-http = { version = "0.7.1", optional = true, features = [
   "compression-full",
   "fs",
   "set-header",
 ] }
 
-walkdir = "3.1"
-dotenvy = "0.15"
-sha2 = "0.11"
-flate2 = "1.1"
+walkdir = "3.1.1"
+dotenvy = "0.15.7"
+sha2 = "0.11.3"
+flate2 = "1.2.0"
 
-lettre = { version = "0.11.26", default-features = false, features = [
+lettre = { version = "0.11.27", default-features = false, features = [
   "builder",
   "smtp-transport",
   "tokio1-rustls",
@@ -109,27 +109,27 @@ lettre = { version = "0.11.26", default-features = false, features = [
   "webpki-roots",
 ], optional = true }
 
-image = { version = "0.25", default-features = false, features = [
+image = { version = "0.25.10", default-features = false, features = [
   "jpeg",
   "png",
   "webp",
   "avif",
 ], optional = true }
 
-resvg = { version = "0.51", optional = true }
-ico = { version = "0.6", optional = true }
+resvg = { version = "0.51.0", optional = true }
+ico = { version = "0.6.0", optional = true }
 
-printpdf = { version = "0.14", default-features = false, features = [
+printpdf = { version = "0.14.0", default-features = false, features = [
   "images",
   "jpeg",
   "png",
 ], optional = true }
-thiserror = "2.0"
-skrifa = { version = "0.50", optional = true }
-wuff = { version = "0.2", default-features = false, features = ["brotli"], optional = true }
+thiserror = "2.0.24"
+skrifa = { version = "0.50.0", optional = true }
+wuff = { version = "0.2.10", default-features = false, features = ["brotli"], optional = true }
 
-tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
 
 [profile.release]
 opt-level = 3
@@ -155,7 +155,7 @@ strip = false
 opt-level = 3
 
 [dev-dependencies]
-assert_cmd = "2"
-assert_fs = "1"
-predicates = "3"
-insta = { version = "1.49", features = ["glob"] }
+assert_cmd = "2.2.2"
+assert_fs = "1.1.4"
+predicates = "3.1.4"
+insta = { version = "1.49.0", features = ["glob"] }

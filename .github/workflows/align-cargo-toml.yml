@@ -1,0 +1,73 @@
+name: Align Cargo.toml
+
+on:
+  # Dependabot PRs get a read-only GITHUB_TOKEN on pull_request, so this uses
+  # pull_request_target to push the aligned manifest back to the PR branch.
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+    branches:
+      - main
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+
+permissions:
+  contents: write
+
+concurrency:
+  group: align-cargo-toml-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  align:
+    name: Align Cargo.toml with Cargo.lock
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]'
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Run the aligner from the base branch; never execute scripts from the PR.
+      - name: Checkout base branch
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+
+      - name: Checkout Dependabot branch
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+          path: pr
+          fetch-depth: 0
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Align direct dependency requirements
+        run: |
+          set -euo pipefail
+          rustc --edition 2024 -O base/.github/scripts/align_cargo_toml.rs \
+            -o "$RUNNER_TEMP/align_cargo_toml"
+          "$RUNNER_TEMP/align_cargo_toml" \
+            --manifest pr/Cargo.toml \
+            --lockfile pr/Cargo.lock
+
+      - name: Commit aligned Cargo.toml
+        working-directory: pr
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- Cargo.toml; then
+            echo "Cargo.toml already aligned"
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Cargo.toml
+          git commit -m "$(cat <<'EOF'
+          chore(deps): align Cargo.toml requirements with Cargo.lock
+          EOF
+          )"
+          git push origin HEAD

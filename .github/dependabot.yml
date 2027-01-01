@@ -18,6 +18,9 @@ updates:
       cargo-dependencies:
         patterns:
           - "*"
+    # GitHub currently ignores versioning-strategy: increase for Cargo, so
+    # .github/workflows/align-cargo-toml.yml raises direct Cargo.toml
+    # requirements to the versions Dependabot writes into Cargo.lock.
 
   - package-ecosystem: "github-actions"
     directory: "/"
