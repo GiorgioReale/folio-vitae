@@ -159,98 +159,6 @@ fn parse_accept_language(header: &str) -> Vec<AcceptLanguageRange> {
         .collect()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn language_codes_are_normalized() {
-        let language = Language::new(" IT  ");
-
-        assert_eq!(language.as_code(), "it");
-    }
-
-    #[test]
-    fn default_language_prefers_environment_variable() {
-        let (language, from_env) =
-            Language::default_with_env(&[Language::new("en"), Language::new("it")], || {
-                Some("IT".to_string())
-            })
-            .unwrap();
-
-        assert_eq!(language.as_code(), "it");
-        assert!(from_env);
-    }
-
-    #[test]
-    fn default_language_falls_back_to_english() {
-        let (language, from_env) =
-            Language::default_with_env(&[Language::new("es"), Language::new("en")], || None)
-                .unwrap();
-
-        assert_eq!(language.as_code(), "en");
-        assert!(!from_env);
-    }
-
-    #[test]
-    fn accept_language_prefers_highest_quality_supported_tag() {
-        let available = vec![Language::new("en"), Language::new("it")];
-        let matched =
-            match_accept_language("fr-FR,fr;q=0.9,it-IT;q=0.8,en;q=0.7", &available).unwrap();
-
-        assert_eq!(matched.as_code(), "it");
-    }
-
-    #[test]
-    fn accept_language_ignores_unsupported_and_zero_quality() {
-        let available = vec![Language::new("en"), Language::new("it")];
-
-        assert!(match_accept_language("de;q=0,fr", &available).is_none());
-        assert_eq!(match_accept_language("de;q=0,en;q=0.1", &available).unwrap().as_code(), "en");
-    }
-
-    #[test]
-    fn url_prefix_respects_multilingual_flag() {
-        let english = Language::new("en");
-        let italian = Language::new("it");
-
-        assert_eq!(english.url_prefix(&english, false), "");
-        assert_eq!(italian.url_prefix(&english, true), "/it");
-    }
-
-    #[test]
-    fn translations_extracts_nested_values() {
-        let translations = Translations::new(json!({
-            "dates": {
-                "month_names": [" January ", "February"],
-                "ongoing": " Ongoing ",
-                "year": "year ",
-                "years": "years",
-                "month": "month ",
-                "months": " months "
-            },
-            "language": {
-                "tag": "en-US",
-                "meta_language": "English",
-                "dc_language": "en",
-                "direction": "RTL"
-            }
-        }));
-
-        assert_eq!(
-            translations.months(),
-            Some(vec![" January ".to_string(), "February".to_string()])
-        );
-        assert_eq!(translations.ongoing_label(), Some(" Ongoing ".to_string()));
-        assert_eq!(translations.duration_labels(), Some(("year", "years", "month", "months")));
-        assert_eq!(translations.language_tag(), Some("en-US"));
-        assert_eq!(translations.meta_language(), Some("English"));
-        assert_eq!(translations.dc_language(), Some("en"));
-        assert_eq!(translations.language_direction(), Some("rtl"));
-    }
-}
-
 #[derive(Clone)]
 pub(crate) struct Translations {
     raw: Value,
@@ -679,4 +587,96 @@ fn suggest_field<'a>(value: &str, candidates: &'a [&'a str]) -> Option<&'a str> 
     }
 
     if best_score >= 0.86 { best } else { None }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn language_codes_are_normalized() {
+        let language = Language::new(" IT  ");
+
+        assert_eq!(language.as_code(), "it");
+    }
+
+    #[test]
+    fn default_language_prefers_environment_variable() {
+        let (language, from_env) =
+            Language::default_with_env(&[Language::new("en"), Language::new("it")], || {
+                Some("IT".to_string())
+            })
+            .unwrap();
+
+        assert_eq!(language.as_code(), "it");
+        assert!(from_env);
+    }
+
+    #[test]
+    fn default_language_falls_back_to_english() {
+        let (language, from_env) =
+            Language::default_with_env(&[Language::new("es"), Language::new("en")], || None)
+                .unwrap();
+
+        assert_eq!(language.as_code(), "en");
+        assert!(!from_env);
+    }
+
+    #[test]
+    fn accept_language_prefers_highest_quality_supported_tag() {
+        let available = vec![Language::new("en"), Language::new("it")];
+        let matched =
+            match_accept_language("fr-FR,fr;q=0.9,it-IT;q=0.8,en;q=0.7", &available).unwrap();
+
+        assert_eq!(matched.as_code(), "it");
+    }
+
+    #[test]
+    fn accept_language_ignores_unsupported_and_zero_quality() {
+        let available = vec![Language::new("en"), Language::new("it")];
+
+        assert!(match_accept_language("de;q=0,fr", &available).is_none());
+        assert_eq!(match_accept_language("de;q=0,en;q=0.1", &available).unwrap().as_code(), "en");
+    }
+
+    #[test]
+    fn url_prefix_respects_multilingual_flag() {
+        let english = Language::new("en");
+        let italian = Language::new("it");
+
+        assert_eq!(english.url_prefix(&english, false), "");
+        assert_eq!(italian.url_prefix(&english, true), "/it");
+    }
+
+    #[test]
+    fn translations_extracts_nested_values() {
+        let translations = Translations::new(json!({
+            "dates": {
+                "month_names": [" January ", "February"],
+                "ongoing": " Ongoing ",
+                "year": "year ",
+                "years": "years",
+                "month": "month ",
+                "months": " months "
+            },
+            "language": {
+                "tag": "en-US",
+                "meta_language": "English",
+                "dc_language": "en",
+                "direction": "RTL"
+            }
+        }));
+
+        assert_eq!(
+            translations.months(),
+            Some(vec![" January ".to_string(), "February".to_string()])
+        );
+        assert_eq!(translations.ongoing_label(), Some(" Ongoing ".to_string()));
+        assert_eq!(translations.duration_labels(), Some(("year", "years", "month", "months")));
+        assert_eq!(translations.language_tag(), Some("en-US"));
+        assert_eq!(translations.meta_language(), Some("English"));
+        assert_eq!(translations.dc_language(), Some("en"));
+        assert_eq!(translations.language_direction(), Some("rtl"));
+    }
 }
