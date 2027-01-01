@@ -42,10 +42,15 @@ jobs:
           path: pr
           fetch-depth: 0
 
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
       - name: Align direct dependency requirements
         run: |
           set -euo pipefail
-          python3 base/.github/scripts/align_cargo_toml.py \
+          rustc --edition 2024 -O base/.github/scripts/align_cargo_toml.rs \
+            -o "$RUNNER_TEMP/align_cargo_toml"
+          "$RUNNER_TEMP/align_cargo_toml" \
             --manifest pr/Cargo.toml \
             --lockfile pr/Cargo.lock
 
