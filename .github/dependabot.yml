@@ -20,7 +20,8 @@ updates:
           - "*"
     # GitHub currently ignores versioning-strategy: increase for Cargo, so
     # .github/workflows/align-cargo-toml.yml raises direct Cargo.toml
-    # requirements to the versions Dependabot writes into Cargo.lock.
+    # requirements to the versions Dependabot writes into Cargo.lock after
+    # Rust CI completes.
 
   - package-ecosystem: "github-actions"
     directory: "/"
